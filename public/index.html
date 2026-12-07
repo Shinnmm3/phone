@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#f7f8f4">
+  <meta name="description" content="A little bridge between Claude and your phone."><link rel="manifest" href="/manifest.webmanifest"><link rel="icon" href="/icon.svg" type="image/svg+xml">
+  <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet"><link rel="stylesheet" href="/style.css"><title>Pocket — your phone, connected</title>
+</head>
+<body>
+  <div class="app-shell">
+    <aside class="sidebar">
+      <a class="brand" href="/" aria-label="Pocket home"><span class="brand-mark">✳</span><span>pocket<span class="brand-dot">.</span></span></a>
+      <div class="side-caption">YOUR SPACE</div>
+      <nav><a class="nav-item active" href="#overview"><span class="nav-icon">◫</span> Overview <span class="nav-arrow">↗</span></a><a class="nav-item" href="#connection"><span class="nav-icon">⌁</span> Connection</a><a class="nav-item" href="#permissions"><span class="nav-icon">◇</span> Permissions</a></nav>
+      <div class="sidebar-bottom"><div class="mini-orbit">✳</div><div><strong>A little more connected.</strong><p>Your phone, on your terms.</p></div></div>
+    </aside>
+    <main id="overview" class="main">
+      <header class="topbar"><span>YOUR PERSONAL BRIDGE <span class="top-divider">/</span> OVERVIEW</span><div class="top-right"><span class="secure-dot"></span> PRIVATE BY DESIGN <span class="avatar">S</span></div></header>
+      <div class="content">
+        <div class="intro"><div><div class="eyebrow"><span class="spark">✳</span> MEET YOUR PHONE COMPANION</div><h1>Your phone and Claude,<br><em>closer together.</em></h1><p>A little bridge that lets Claude ask your phone for help.<br class="desktop-only"> You’re always in control of what gets shared.</p></div><div class="intro-stamp"><span>MADE FOR</span><strong>your everyday</strong><span>✳ &nbsp; ✳ &nbsp; ✳</span></div></div>
+        <section class="hero-grid" aria-label="Connection overview">
+          <div class="device-card"><div class="card-top"><div><span class="card-kicker">THIS COMPANION</span><h2>Your phone <span class="device-spark">✳</span></h2><p>Made for your Vivo Y19s</p></div><span class="status-pill"><i id="status-dot"></i><span id="status-label">Connecting</span></span></div>
+            <div class="device-art"><div class="orbit orbit-one"></div><div class="orbit orbit-two"></div><div class="art-star star-one">✳</div><div class="art-star star-two">✦</div><div class="phone"><div class="phone-camera"></div><div class="phone-screen"><div class="phone-time">hello,<br><em>you.</em></div><div class="phone-flower">✳</div><div class="phone-bottom">POCKET IS HERE FOR YOU <span>↗</span></div></div></div></div>
+            <div class="device-footer"><div><span class="tiny-dot"></span> PHONE COMPANION</div><span>01 / 03</span></div>
+          </div>
+          <div class="right-stack"><div class="welcome-card"><div class="welcome-icon">↗</div><span class="card-kicker">A GOOD PLACE TO START</span><h2>Let’s get<br>you connected.</h2><p>Set up your bridge once, then let the good conversations flow.</p><a href="#connection" class="dark-button">Set up connection <span>↗</span></a><div class="welcome-decoration">✳</div></div>
+            <div class="privacy-card"><div class="privacy-icon">✳</div><div><strong>Nothing without your say-so.</strong><p>Private requests need your approval on this phone.</p></div><span>↗</span></div>
+          </div>
+        </section>
+        <section id="connection" class="section connection-section"><div class="section-heading"><div><div class="eyebrow">THE SIMPLE SETUP</div><h2>Make the connection<span class="period">.</span></h2><p>Three little steps, and you’re on your way.</p></div><span class="section-index">01 — 03</span></div>
+          <div class="steps"><article class="step"><span class="step-number">01</span><div><h3>Open on your phone</h3><p>Open this page on your Vivo and keep it open when using Claude.</p></div><span class="step-symbol">↗</span></article><article class="step"><span class="step-number">02</span><div><h3>Add the connector</h3><p>In Claude, add a custom connector using this MCP URL.</p><div class="copy-field"><code id="mcp-url">Loading…</code><button class="copy-button" data-copy="url" aria-label="Copy MCP URL">Copy <span>↗</span></button></div></div><span class="step-symbol">⌁</span></article><article class="step"><span class="step-number">03</span><div><h3>Approve with your key</h3><p>When Claude asks to connect, paste this private key. Keep it to yourself.</p><div class="copy-field key-field"><code id="key-display">••••••••••••••••</code><button class="copy-button" data-copy="key" aria-label="Copy connection key">Copy <span>↗</span></button></div><button id="toggle-key" class="text-button">Show connection key</button></div><span class="step-symbol">✳</span></article></div>
+          <p class="setup-note"><span>ⓘ</span> Claude needs a publicly reachable HTTPS URL for this server. A local preview URL is for testing; deploy the server and set its public URL before connecting Claude.</p>
+        </section>
+        <section id="permissions" class="section permissions-section"><div class="section-heading"><div><div class="eyebrow">ALWAYS YOUR CALL</div><h2>Sharing, made simple<span class="period">.</span></h2><p>A little transparency goes a long way.</p></div><span class="section-index">YOUR PHONE, YOUR RULES</span></div>
+          <div class="permission-grid"><article class="permission"><div class="permission-top"><span class="permission-icon peach">⌖</span><span class="permission-label">ASKS FIRST</span></div><h3>Location</h3><p>Share where you are, only when you approve a request and allow your browser.</p></article><article class="permission"><div class="permission-top"><span class="permission-icon lavender">▤</span><span class="permission-label">ASKS FIRST</span></div><h3>Clipboard</h3><p>Share copied text when you choose. Your browser may ask for permission, too.</p></article><article class="permission"><div class="permission-top"><span class="permission-icon mint">◉</span><span class="permission-label">AVAILABLE</span></div><h3>Phone status</h3><p>Claude can check if this page is online and see basic browser information.</p></article></div>
+        </section>
+        <section class="requests-section"><div class="requests-title"><div><span class="eyebrow">YOUR INBOX</span><h2>Phone requests<span class="period">.</span></h2><p>Requests from Claude will appear here while this page is open.</p></div><span class="request-count" id="request-count">0 PENDING</span></div><div id="requests" class="request-list"><div class="empty-state"><span>✳</span><div><strong>All quiet for now.</strong><p>When Claude needs something, you’ll see it here.</p></div></div></div></section>
+        <footer><div><span class="footer-mark">✳</span> pocket<span class="brand-dot">.</span> <span class="footer-copy">A little more connected, every day.</span></div><button id="disconnect" class="disconnect">Disconnect &amp; reset ↗</button><span>MADE WITH CARE FOR YOUR PRIVACY</span></footer>
+      </div>
+    </main>
+  </div><div id="toast" class="toast" role="status" aria-live="polite"></div><script src="/app.js"></script>
+</body></html>
