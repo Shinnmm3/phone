@@ -8,7 +8,13 @@
 
 An Android and browser companion for a Vivo Y19s that offers Claude a small set of MCP tools.
 
-<!-- /coderabbit-ai-generated:v1 --> It shares basic browser connection status and asks for phone approval before sharing location or clipboard text. It does not control apps, calls, messages, files, or the screen.
+<!-- /coderabbit-ai-generated:v1 --> <!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:93bc25cf66d55a4273dfc688f0100ea1bc3d2cb9165e34257e395ade7893cbc6 -->
+
+It shares connection status and asks for phone approval before sharing location or clipboard text. The Android app can also open installed launcher apps after approval. It does not operate apps, calls, messages, files, or the screen.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 <!-- coderabbit-ai-generated:v1 -->
 
@@ -20,7 +26,13 @@ Build the Android test APK with `./android/build-apk.sh` using JDK 21, Android S
 
 Install the APK on an Android 8.0 or newer phone. When opening it, enter the public HTTPS origin of the Pocket Bridge server. Copy the MCP URL into Claude's custom connector setup, then copy the connection key when Claude asks. Keep the app open to approve location and clipboard requests. Android may ask you to permit installing apps from the source used to download it.
 
-The app offers status, location and clipboard tools only. It does not give Claude access to other apps, calls, messages, files, or the screen. Both the phone and Claude require a reachable, deployed server; the APK does not deploy one.
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:b88469a889ef106cfa57256d88ae1639f19c8a8d5b8c5abe6e433fbe4ae955ea -->
+
+The Android app offers status, location, clipboard and app opening. Ask Claude to open an installed app by its exact name; approve and choose the app on the phone. Opening an app does not give Claude access to its contents or controls. The server and app must both be updated for this feature, and the app must remain open to receive requests. Both the phone and Claude require a reachable, deployed server; the APK does not deploy one.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 ## Run locally
 

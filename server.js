@@ -33,7 +33,8 @@ function rpc(res, id, result, err) { return json(res, 200, { jsonrpc: '2.0', id:
 const tools = [
   { name: 'get_phone_status', description: 'Get the companion connection status and basic browser information. Does not access private phone data.', inputSchema: { type: 'object', properties: {}, additionalProperties: false } },
   { name: 'request_location', description: 'Ask the phone owner to share their current location. Requires their approval and browser location permission for each request.', inputSchema: { type: 'object', properties: {}, additionalProperties: false } },
-  { name: 'request_clipboard', description: 'Ask the phone owner to share the current clipboard text. Requires their approval and browser permission for each request.', inputSchema: { type: 'object', properties: {}, additionalProperties: false } }
+  { name: 'request_clipboard', description: 'Ask the phone owner to share the current clipboard text. Requires their approval and browser permission for each request.', inputSchema: { type: 'object', properties: {}, additionalProperties: false } },
+  { name: 'request_open_app', description: 'Ask the phone owner to open an installed Android launcher app by its exact name or package name. The owner must approve and choose the app on the phone. This cannot control the app after opening it.', inputSchema: { type: 'object', properties: { app_name: { type: 'string', minLength: 1, maxLength: 100, description: 'Exact app name or Android package name.' } }, required: ['app_name'], additionalProperties: false } }
 ];
 function createServer() {
   return http.createServer(async (req, res) => {
@@ -81,16 +82,24 @@ function createServer() {
         const key = bearer(req); if (!key || key.length < 40 || key.length > 100) return error(res, 401, 'Invalid device key');
         const deviceHash = hash(key); let device = devices.get(deviceHash);
         if (!device) { device = { deviceHash, pending: new Map(), lastSeen: 0, info: {} }; devices.set(deviceHash, device); }
-        const data = await body(req); device.lastSeen = Date.now(); device.info = { platform: String(data.platform || 'Phone browser').slice(0, 120), timeZone: String(data.timeZone || '').slice(0, 80) };
+        const data = await body(req); device.lastSeen = Date.now(); device.info = { platform: String(data.platform || 'Phone browser').slice(0, 120), timeZone: String(data.timeZone || '').slice(0, 80) }; device.canOpenApps = Array.isArray(data.capabilities) && data.capabilities.includes('open_app');
         return json(res, 200, { connected: true });
       }
       if (pathname === '/api/requests' && req.method === 'GET') {
         const device = deviceFor(req); if (!device) return error(res, 401, 'Unknown device');
-        device.lastSeen = Date.now(); return json(res, 200, { requests: [...device.pending.values()].map(({ id, type, created }) => ({ id, type, created })) });
+        device.lastSeen = Date.now(); return json(res, 200, { requests: [...device.pending.values()].map(({ id, type, created, appName }) => ({ id, type, created, ...(appName ? { appName } : {}) })) });
+      }
+      if (pathname === '/api/claim' && req.method === 'POST') {
+        const device = deviceFor(req); if (!device) return error(res, 401, 'Unknown device');
+        const data = await body(req), pending = device.pending.get(data.id);
+        if (!pending || pending.type !== 'request_open_app') return error(res, 404, 'Request expired');
+        if (pending.claimed) return error(res, 409, 'Request already claimed');
+        pending.claimed = true; return json(res, 200, { ok: true });
       }
       if (pathname === '/api/respond' && req.method === 'POST') {
         const device = deviceFor(req); if (!device) return error(res, 401, 'Unknown device');
         const data = await body(req), pending = device.pending.get(data.id); if (!pending) return error(res, 404, 'Request expired');
+        if (pending.type === 'request_open_app' && data.approved === true && !pending.claimed) return error(res, 409, 'Request must be claimed');
         device.pending.delete(data.id); pending.finish(data.approved === true ? { text: String(data.result || '').slice(0, 10000), isError: false } : { text: 'The phone owner declined or could not complete this request.', isError: true });
         return json(res, 200, { ok: true });
       }
@@ -113,10 +122,13 @@ function createServer() {
           const device = devices.get(entry.deviceHash), name = data.params?.name;
           if (!tools.some(t => t.name === name)) return rpc(res, data.id, null, { code: -32602, message: 'Unknown tool' });
           if (name === 'get_phone_status') return rpc(res, data.id, { content: [{ type: 'text', text: JSON.stringify({ online: Date.now() - device.lastSeen < 15000, ...device.info }) }] });
+          const appName = name === 'request_open_app' && typeof data.params?.arguments?.app_name === 'string' ? data.params.arguments.app_name.trim() : '';
+          if (name === 'request_open_app' && (!appName || appName.length > 100 || /[\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/u.test(appName))) return rpc(res, data.id, null, { code: -32602, message: 'A valid app_name is required' });
+          if (name === 'request_open_app' && !device.canOpenApps) return rpc(res, data.id, { content: [{ type: 'text', text: 'This companion cannot open apps. Install the updated Android app and connect it to Claude.' }], isError: true });
           if (Date.now() - device.lastSeen >= 15000) return rpc(res, data.id, { content: [{ type: 'text', text: 'The phone companion is offline. Open Pocket on the phone and try again.' }], isError: true });
           if (device.pending.size >= 5) return rpc(res, data.id, { content: [{ type: 'text', text: 'Too many pending requests.' }], isError: true });
           const id = random(); let timer;
-          const result = await new Promise(resolve => { const finish = value => { clearTimeout(timer); resolve(value); }; device.pending.set(id, { id, type: name, created: Date.now(), finish }); timer = setTimeout(() => { device.pending.delete(id); finish({ text: 'Request timed out waiting for approval on the phone.', isError: true }); }, 60000); });
+          const result = await new Promise(resolve => { const finish = value => { clearTimeout(timer); resolve(value); }; device.pending.set(id, { id, type: name, created: Date.now(), appName, finish }); timer = setTimeout(() => { device.pending.delete(id); finish({ text: 'Request timed out waiting for approval on the phone.', isError: true }); }, 60000); });
           return rpc(res, data.id, { content: [{ type: 'text', text: result.text }], ...(result.isError ? { isError: true } : {}) });
         }
         return rpc(res, data.id, null, { code: -32601, message: 'Method not found' });

@@ -29,7 +29,7 @@ test('pairing, OAuth, approved phone requests, and disconnect', async t => {
   assert.equal((await post('/oauth/token', grant)).status, 400, 'authorization code is single use');
   const rpc = (id, method, params = {}) => post('/mcp', { jsonrpc: '2.0', id, method, params }, token.access_token).then(r => r.json());
   assert.equal((await rpc(1, 'initialize')).result.serverInfo.name, 'pocket-bridge');
-  assert.equal((await rpc(2, 'tools/list')).result.tools.length, 3);
+  assert.ok((await rpc(2, 'tools/list')).result.tools.some(tool => tool.name === 'request_open_app'));
   assert.equal(JSON.parse((await rpc(3, 'tools/call', { name: 'get_phone_status' })).result.content[0].text).online, true);
   const pending = rpc(4, 'tools/call', { name: 'request_location' });
   let requests = [];
@@ -37,6 +37,27 @@ test('pairing, OAuth, approved phone requests, and disconnect', async t => {
   assert.equal(requests[0].type, 'request_location');
   assert.equal((await post('/api/respond', { id: requests[0].id, approved: true, result: '{"latitude":1}' }, key)).status, 200);
   assert.equal((await pending).result.content[0].text, '{"latitude":1}');
+  const invalid = await rpc(5, 'tools/call', { name: 'request_open_app', arguments: { app_name: '  ' } });
+  assert.equal(invalid.error.code, -32602);
+  const unsupported = await rpc(6, 'tools/call', { name: 'request_open_app', arguments: { app_name: 'Camera' } });
+  assert.equal(unsupported.result.isError, true, 'old or browser companions cannot receive app requests');
+  assert.equal((await post('/api/device', { platform: 'Android', capabilities: ['open_app'] }, key)).status, 200);
+  const opening = rpc(7, 'tools/call', { name: 'request_open_app', arguments: { app_name: 'Camera' } });
+  requests = [];
+  for (let i = 0; i < 30 && !requests.length; i++) { requests = (await (await fetch(`${base}/api/requests`, { headers: { authorization: `Bearer ${key}` } })).json()).requests; if (!requests.length) await new Promise(resolve => setTimeout(resolve, 10)); }
+  assert.equal(requests[0].type, 'request_open_app');
+  assert.equal(requests[0].appName, 'Camera');
+  assert.equal((await post('/api/respond', { id: requests[0].id, approved: false }, key)).status, 200);
+  assert.equal((await opening).result.isError, true, 'a declined request is not reported as opened');
+  const openingAgain = rpc(8, 'tools/call', { name: 'request_open_app', arguments: { app_name: 'Camera' } });
+  requests = [];
+  for (let i = 0; i < 30 && !requests.length; i++) { requests = (await (await fetch(`${base}/api/requests`, { headers: { authorization: `Bearer ${key}` } })).json()).requests; if (!requests.length) await new Promise(resolve => setTimeout(resolve, 10)); }
+  assert.equal((await post('/api/respond', { id: requests[0].id, approved: true, result: 'Opened Camera' }, key)).status, 409);
+  assert.equal((await post('/api/claim', { id: requests[0].id }, key)).status, 200);
+  assert.equal((await post('/api/claim', { id: requests[0].id }, key)).status, 409);
+  assert.equal((await post('/api/respond', { id: requests[0].id, approved: true, result: 'Opened Camera' }, key)).status, 200);
+  assert.equal((await post('/api/claim', { id: requests[0].id }, key)).status, 404);
+  assert.equal((await openingAgain).result.content[0].text, 'Opened Camera');
   const rotated = await (await post('/oauth/token', { grant_type: 'refresh_token', client_id: client.client_id, refresh_token: token.refresh_token })).json(); assert.ok(rotated.access_token);
   assert.equal((await post('/api/disconnect', {}, key)).status, 200);
   assert.equal((await post('/mcp', { jsonrpc: '2.0', id: 5, method: 'tools/list' }, rotated.access_token)).status, 401);

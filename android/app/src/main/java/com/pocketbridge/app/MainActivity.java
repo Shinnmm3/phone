@@ -6,8 +6,10 @@ import android.app.AlertDialog;
 import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Context;
+import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
+import android.content.pm.ResolveInfo;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
@@ -37,6 +39,8 @@ import java.net.URI;
 import java.net.URL;
 import java.security.SecureRandom;
 import java.util.TimeZone;
+import java.util.List;
+import java.util.ArrayList;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
@@ -86,7 +90,7 @@ public class MainActivity extends Activity {
     Button copyUrl = button("Copy MCP URL", false); copyUrl.setOnClickListener(v -> copy(base.isEmpty() ? "" : base + "/mcp")); add(setup, copyUrl, 12);
     Button copyKey = button("Copy private connection key", false); copyKey.setOnClickListener(v -> copy(key)); add(setup, copyKey, 8);
     Button reset = button("Disconnect & reset", false); reset.setOnClickListener(v -> confirmReset()); add(setup, reset, 8);
-    LinearLayout inbox = card(); add(root, inbox, 16); add(inbox, text("02  Requests from Claude", 17, INK, true), 0); add(inbox, text("Location and clipboard requests always need your approval.", 13, MUTED, false), 10);
+    LinearLayout inbox = card(); add(root, inbox, 16); add(inbox, text("02  Requests from Claude", 17, INK, true), 0); add(inbox, text("Location, clipboard and app opening requests need your approval.", 13, MUTED, false), 10);
     requests = new LinearLayout(this); requests.setOrientation(LinearLayout.VERTICAL); add(inbox, requests, 15); renderRequests(new JSONArray()); updateUi();
   }
   private void updateUi() {
@@ -117,27 +121,66 @@ public class MainActivity extends Activity {
   private void pollServer() {
     if (busy || base.isEmpty()) return; busy = true; String server = base, deviceKey = key;
     worker.execute(() -> { try {
-      JSONObject info = new JSONObject().put("platform", "Android app").put("timeZone", TimeZone.getDefault().getID()); call(server,deviceKey,"/api/device",info); JSONObject response = call(server,deviceKey,"/api/requests",null); JSONArray items = response.getJSONArray("requests");
+      JSONObject info = new JSONObject().put("platform", "Android app").put("timeZone", TimeZone.getDefault().getID()).put("capabilities", new JSONArray().put("open_app")); call(server,deviceKey,"/api/device",info); JSONObject response = call(server,deviceKey,"/api/requests",null); JSONArray items = response.getJSONArray("requests");
       runOnUiThread(() -> { busy = false; if (!server.equals(base) || isFinishing()) return; connected = true; updateUi(); renderRequests(items); });
     } catch (Exception e) { runOnUiThread(() -> { busy = false; if (!server.equals(base) || isFinishing()) return; connected = false; updateUi(); }); } });
   }
   private void renderRequests(JSONArray items) {
     requests.removeAllViews(); if (items.length() == 0) { add(requests, text("✳  All quiet for now. Requests will appear here.", 13, MUTED, false), 0); return; }
-    for (int i=0; i<items.length(); i++) { JSONObject item = items.optJSONObject(i); if (item == null) continue; String id = item.optString("id"), type = item.optString("type"); if (!type.equals("request_location") && !type.equals("request_clipboard")) continue;
+    for (int i=0; i<items.length(); i++) { JSONObject item = items.optJSONObject(i); if (item == null) continue; String id = item.optString("id"), type = item.optString("type"), appName = item.optString("appName"); if (!type.equals("request_location") && !type.equals("request_clipboard") && !type.equals("request_open_app")) continue;
       LinearLayout row = new LinearLayout(this); row.setOrientation(LinearLayout.VERTICAL); row.setPadding(dp(14),dp(14),dp(14),dp(14)); row.setBackground(bg(Color.rgb(241,247,238),10)); add(requests,row,i == 0 ? 0 : 10);
-      add(row,text(type.equals("request_location") ? "Claude is asking for your location" : "Claude is asking for clipboard text",14,INK,true),0); add(row,text("Share only if you want to. Requests expire after one minute.",12,MUTED,false),7);
-      Button allow = button("Approve", true); allow.setEnabled(activeRequest == null); allow.setOnClickListener(v -> approve(id,type)); add(row,allow,12);
-      Button deny = button("Decline", false); deny.setEnabled(activeRequest == null); deny.setOnClickListener(v -> respond(id,false,"")); add(row,deny,8);
+      String requestTitle = type.equals("request_location") ? "Claude is asking for your location" : type.equals("request_clipboard") ? "Claude is asking for clipboard text" : "Claude wants to open: " + appName;
+      add(row,text(requestTitle,14,INK,true),0); add(row,text("Approve only if you want to. Requests expire after one minute.",12,MUTED,false),7);
+      Button allow = button("Approve", true); allow.setEnabled(activeRequest == null); allow.setOnClickListener(v -> approve(id,type,appName)); add(row,allow,12);
+      Button deny = button("Decline", false); deny.setEnabled(activeRequest == null); deny.setOnClickListener(v -> { if (activeRequest == null) respond(id,false,""); }); add(row,deny,8);
     }
   }
-  private void approve(String id, String type) {
+  private void approve(String id, String type, String appName) {
     if (activeRequest != null) return; activeRequest = id;
+    if (type.equals("request_open_app")) { openApp(id, appName); return; }
     if (type.equals("request_clipboard")) {
       ClipboardManager clipboard = (ClipboardManager)getSystemService(CLIPBOARD_SERVICE); ClipData clip = clipboard.getPrimaryClip();
       if (clip == null || clip.getItemCount() == 0) { toast("Clipboard is empty or unavailable."); respond(id,false,""); return; }
       CharSequence value = clip.getItemAt(0).getText(); if (value == null) { toast("Clipboard does not contain text."); respond(id,false,""); return; } respond(id,true,value.toString());
     } else if (checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) != PackageManager.PERMISSION_GRANTED) requestPermissions(new String[]{Manifest.permission.ACCESS_COARSE_LOCATION}, 1);
     else locate();
+  }
+  private void openApp(String id, String appName) {
+    PackageManager manager = getPackageManager();
+    Intent launcher = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER);
+    List<ResolveInfo> matches = new ArrayList<>();
+    List<String> labels = new ArrayList<>();
+    for (ResolveInfo info : manager.queryIntentActivities(launcher, 0)) {
+      if (info.activityInfo == null || !info.activityInfo.exported || !info.activityInfo.enabled) continue;
+      String label = info.loadLabel(manager).toString();
+      if (label.equalsIgnoreCase(appName) || info.activityInfo.packageName.equalsIgnoreCase(appName)) {
+        matches.add(info); labels.add(label + " (" + info.activityInfo.packageName + ")");
+      }
+    }
+    if (matches.isEmpty()) { toast("No launchable app found with that exact name."); respond(id,false,""); return; }
+    new AlertDialog.Builder(this).setTitle("Choose the app to open")
+      .setItems(labels.toArray(new String[0]), (dialog, index) -> {
+        ResolveInfo selected = matches.get(index);
+        claimAndOpen(id, selected, labels.get(index));
+      })
+      .setNegativeButton("Decline", (dialog, which) -> respond(id,false,""))
+      .setOnCancelListener(dialog -> respond(id,false,""))
+      .show();
+  }
+  private void claimAndOpen(String id, ResolveInfo selected, String label) {
+    String server = base, deviceKey = key;
+    worker.execute(() -> {
+      try {
+        call(server,deviceKey,"/api/claim",new JSONObject().put("id",id));
+        runOnUiThread(() -> {
+          if (!foreground || !id.equals(activeRequest)) { respond(id,false,""); return; }
+          Intent launch = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+            .setClassName(selected.activityInfo.packageName, selected.activityInfo.name);
+          try { startActivity(launch); respond(id,true,"Opened " + label); }
+          catch (Exception e) { toast("Could not open that app."); respond(id,false,""); }
+        });
+      } catch (Exception e) { runOnUiThread(() -> { activeRequest = null; toast("Request expired or could not be verified."); pollServer(); }); }
+    });
   }
   @Override public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) { super.onRequestPermissionsResult(requestCode,permissions,grantResults); if (requestCode == 1 && activeRequest != null) { if (grantResults.length > 0 && grantResults[0] == PackageManager.PERMISSION_GRANTED) locate(); else { toast("Location permission was not granted."); respond(activeRequest,false,""); } } }
   private void locate() {
