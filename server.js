@@ -4,6 +4,7 @@ const crypto = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
 const { URL } = require('node:url');
+const { createVoiceChat } = require('./voice-chat');
 
 // State is deliberately process-local: restarting revokes pairings and tokens.
 const devices = new Map(), clients = new Map(), codes = new Map(), tokens = new Map(), refreshTokens = new Map();
@@ -17,9 +18,10 @@ const json = (res, status, data, headers = {}) => { res.writeHead(status, { 'Con
 const error = (res, status, message) => json(res, status, { error: message });
 const escape = value => String(value).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 async function body(req) {
-  let chunks = '', size = 0;
-  for await (const chunk of req) { size += chunk.length; if (size > 16384) throw new Error('Request too large'); chunks += chunk; }
-  return req.headers['content-type']?.includes('application/json') ? JSON.parse(chunks || '{}') : Object.fromEntries(new URLSearchParams(chunks));
+  const chunks = []; let size = 0;
+  for await (const chunk of req) { size += chunk.length; if (size > 16384) throw new Error('Request too large'); chunks.push(chunk); }
+  const text = Buffer.concat(chunks).toString('utf8');
+  return req.headers['content-type']?.includes('application/json') ? JSON.parse(text || '{}') : Object.fromEntries(new URLSearchParams(text));
 }
 function bearer(req) { const match = /^Bearer ([A-Za-z0-9_-]+)$/.exec(req.headers.authorization || ''); return match?.[1]; }
 function deviceFor(req) { const key = bearer(req); return key && key.length >= 40 ? devices.get(hash(key)) : null; }
@@ -36,7 +38,7 @@ const tools = [
   { name: 'request_clipboard', description: 'Ask the phone owner to share the current clipboard text. Requires their approval and browser permission for each request.', inputSchema: { type: 'object', properties: {}, additionalProperties: false } },
   { name: 'request_open_app', description: 'Ask the phone owner to open an installed Android launcher app by its exact name or package name. The owner must approve and choose the app on the phone. This cannot control the app after opening it.', inputSchema: { type: 'object', properties: { app_name: { type: 'string', minLength: 1, maxLength: 100, description: 'Exact app name or Android package name.' } }, required: ['app_name'], additionalProperties: false } }
 ];
-function createServer() {
+function createServer({ voiceChat = createVoiceChat() } = {}) {
   return http.createServer(async (req, res) => {
     try {
       const url = new URL(req.url, baseFor(req)), pathname = url.pathname, base = baseFor(req);
@@ -84,6 +86,11 @@ function createServer() {
         if (!device) { device = { deviceHash, pending: new Map(), lastSeen: 0, info: {} }; devices.set(deviceHash, device); }
         const data = await body(req); device.lastSeen = Date.now(); device.info = { platform: String(data.platform || 'Phone browser').slice(0, 120), timeZone: String(data.timeZone || '').slice(0, 80) }; device.canOpenApps = Array.isArray(data.capabilities) && data.capabilities.includes('open_app');
         return json(res, 200, { connected: true });
+      }
+      if (pathname === '/api/shin/chat' && req.method === 'POST') {
+        const device = deviceFor(req); if (!device) return error(res, 401, 'Unknown device');
+        const [status, result] = await voiceChat(device, await body(req));
+        return json(res, status, result);
       }
       if (pathname === '/api/requests' && req.method === 'GET') {
         const device = deviceFor(req); if (!device) return error(res, 401, 'Unknown device');
