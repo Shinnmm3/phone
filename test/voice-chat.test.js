@@ -73,3 +73,36 @@ test('Gemini uses its own key and text-only format, without calling Anthropic on
   const missingKey = createVoiceChat({ env: { ...env, SHIN_CHAT_PROVIDER: 'gemini' }, fetchImpl: () => assert.fail('unexpected fallback') });
   assert.equal((await missingKey({}, { accessCode: code, question: 'Hello' }))[0], 503);
 });
+
+test('Gemini failures expose only safe categories after device and chat authentication', async t => {
+  let response = { status: 400, ok: false };
+  const voiceChat = createVoiceChat({ env: { GEMINI_API_KEY: 'private-api-key', SHIN_CHAT_TOKEN: code, SHIN_CHAT_PROVIDER: 'gemini' },
+    fetchImpl: async (_url, options) => {
+      assert.equal(JSON.parse(options.body).generationConfig.maxOutputTokens, 1024);
+      return response;
+    }
+  });
+  const server = createServer({ voiceChat }).listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  t.after(() => server.close());
+  const deviceKey = 'e'.repeat(43);
+  const post = (path, body) => fetch('http://127.0.0.1:' + server.address().port + path, {
+    method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer ' + deviceKey }, body: JSON.stringify(body),
+  });
+  assert.equal((await post('/api/device', { platform: 'Android' })).status, 200);
+  const ask = () => post('/api/shin/chat', { question: 'Hello', accessCode: code });
+  for (const [status, reason] of [[400, 'provider_request'], [401, 'provider_auth'], [403, 'provider_auth'], [404, 'provider_model'], [500, 'provider_unavailable']]) {
+    response = { status, ok: false, json: () => { throw new Error('do not leak provider error'); } };
+    const result = await ask();
+    assert.equal(result.status, 502);
+    const body = await result.json();
+    assert.deepEqual(body, { error: 'chat_unavailable', reason });
+    assert.ok(!JSON.stringify(body).includes('private-api-key'));
+  }
+  response = { status: 200, ok: true, json: async () => ({ candidates: [{ finishReason: 'MAX_TOKENS' }] }) };
+  assert.deepEqual(await (await ask()).json(), { error: 'chat_unavailable', reason: 'provider_output_limit' });
+  response = { status: 200, ok: true, json: async () => ({ candidates: [{ content: { parts: [{ text: 'private reasoning', thought: true }] } }] }) };
+  assert.deepEqual(await (await ask()).json(), { error: 'chat_unavailable', reason: 'provider_empty' });
+  response = { status: 200, ok: true, json: async () => ({ candidates: [{ content: { parts: [{ text: 'Hello there.' }] } }] }) };
+  assert.deepEqual(await (await ask()).json(), { answer: 'Hello there.' });
+});

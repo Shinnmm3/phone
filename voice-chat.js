@@ -9,7 +9,8 @@ function providerRequest(provider, key, model, messages) {
     {
       systemInstruction: { parts: [{ text: SYSTEM }] },
       contents: messages.map(({ role, content }) => ({ role: role === 'assistant' ? 'model' : 'user', parts: [{ text: content }] })),
-      generationConfig: { maxOutputTokens: 220 },
+      // Gemini counts internal reasoning against this limit as well as the spoken answer.
+      generationConfig: { maxOutputTokens: 1024 },
     },
   ];
   return [
@@ -50,13 +51,27 @@ function createVoiceChat({ env = process.env, fetchImpl = globalThis.fetch, cloc
       const messages = [...history, { role: 'user', content: question }];
       const [url, headers, payload] = providerRequest(provider, key, model, messages);
       const result = await fetchImpl(url, {
-        method: 'POST', redirect: 'error', signal: AbortSignal.timeout(12000),
+        method: 'POST', redirect: 'error', signal: AbortSignal.timeout(25000),
         headers, body: JSON.stringify(payload),
       });
       if (result.status === 429) return [429, { error: 'chat_busy' }];
-      if (!result.ok) return [502, { error: 'chat_unavailable' }];
-      const answer = extractAnswer(provider, await result.json());
-      if (!answer) return [502, { error: 'chat_unavailable' }];
+      if (!result.ok) {
+        // Return only fixed categories after authentication, never provider bodies,
+        // request text, tokens, keys, or exception messages.
+        let reason;
+        if (result.status === 401 || result.status === 403) reason = 'provider_auth';
+        else if (result.status === 404) reason = 'provider_model';
+        else if (result.status === 400 || result.status === 422) reason = 'provider_request';
+        else reason = 'provider_unavailable';
+        return [502, { error: 'chat_unavailable', reason }];
+      }
+      const providerResponse = await result.json();
+      const answer = extractAnswer(provider, providerResponse);
+      if (!answer) {
+        const reason = provider === 'gemini' && providerResponse?.candidates?.[0]?.finishReason === 'MAX_TOKENS'
+          ? 'provider_output_limit' : 'provider_empty';
+        return [502, { error: 'chat_unavailable', reason }];
+      }
       device.chatHistory = [...messages, { role: 'assistant', content: answer }].slice(-6);
       device.chatAt = clock();
       return [200, { answer }];
